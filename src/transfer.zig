@@ -20,6 +20,7 @@ pub fn sendHashedChunk(c: Connection, off: u64, bytes: []const u8, hash: u64) !v
     var writer = c.stream.writer(c.io, &.{});
     var vectors = [_][]const u8{ &header, bytes };
     try writer.interface.writeVecAll(&vectors);
+    @import("progress.zig").sending.add(bytes.len);
 }
 pub fn buffered(c: Connection, file: std.Io.File, r: Range, buffer: []u8, integrity: bool) !void {
     var off = r.start;

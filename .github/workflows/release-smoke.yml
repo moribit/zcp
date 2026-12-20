@@ -1,0 +1,95 @@
+name: Release binary smoke tests
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Draft release tag containing the archives to test
+        required: true
+        default: '1.0'
+# Draft releases are visible only to repository writers. No job changes a release.
+permissions:
+  contents: write
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux-x86_64
+            extension: tar.gz
+          - os: ubuntu-24.04-arm
+            platform: linux-arm64
+            extension: tar.gz
+          - os: windows-2025
+            platform: windows-x86_64
+            extension: zip
+          - os: windows-11-arm
+            platform: windows-arm64
+            extension: zip
+          - os: macos-15-intel
+            platform: macos-universal
+            extension: tar.gz
+          - os: macos-15
+            platform: macos-universal
+            extension: tar.gz
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Download built release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          PLATFORM: ${{ matrix.platform }}
+          EXTENSION: ${{ matrix.extension }}
+        run: |
+          mkdir downloaded
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS --dir downloaded
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "zcp-cli-$RELEASE_TAG-$PLATFORM.$EXTENSION" --dir downloaded
+          if [[ "$PLATFORM" != linux-* ]]; then
+            gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "zcp-desktop-$RELEASE_TAG-$PLATFORM.zip" --dir downloaded
+          fi
+      - name: Verify and extract Windows packages
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($archive in Get-ChildItem downloaded/*.zip) {
+            $line = Get-Content downloaded/SHA256SUMS | Where-Object { $_.EndsWith('./' + $archive.Name) }
+            if (-not $line) { throw "No checksum for $($archive.Name)" }
+            $expected = ($line -split '\s+')[0]
+            if ((Get-FileHash $archive.FullName -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw 'Checksum mismatch' }
+            $kind = if ($archive.Name -like 'zcp-cli-*') { 'cli' } else { 'desktop' }
+            Expand-Archive $archive.FullName -DestinationPath "unpacked/$kind"
+          }
+      - name: Windows transfer and desktop smoke test
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tests/windows-smoke.ps1 -BinaryDirectory unpacked
+      - name: Verify and extract Unix packages
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          for archive in downloaded/*.tar.gz downloaded/*.zip; do
+            [ -e "$archive" ] || continue
+            name=$(basename "$archive")
+            expected=$(awk -v file="./$name" '$2 == file {print $1}' downloaded/SHA256SUMS)
+            if [ "$RUNNER_OS" = macOS ]; then actual=$(shasum -a 256 "$archive" | awk '{print $1}'); else actual=$(sha256sum "$archive" | awk '{print $1}'); fi
+            test -n "$expected" && test "$expected" = "$actual"
+          done
+          mkdir -p unpacked/cli unpacked/desktop
+          tar -xzf downloaded/zcp-cli-*.tar.gz -C unpacked/cli
+          if [ "$RUNNER_OS" = macOS ]; then unzip -q downloaded/zcp-desktop-*.zip -d unpacked/desktop; fi
+          test "$(unpacked/cli/zcp --version)" = 'zcp 1.0.0'
+      - name: Unix CLI integration tests
+        if: runner.os != 'Windows'
+        run: python3 tests/integration.py --binary unpacked/cli/zcp
+      - name: Verify macOS application signature and both architectures
+        if: runner.os == 'macOS'
+        run: |
+          codesign --verify --deep --strict unpacked/desktop/ZCP.app
+          lipo -verify_arch arm64 x86_64 unpacked/desktop/ZCP.app/Contents/MacOS/zcp-desktop
+          lipo -verify_arch arm64 x86_64 unpacked/cli/zcp

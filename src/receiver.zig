@@ -3,6 +3,7 @@ const p = @import("protocol.zig");
 const net = @import("transport.zig");
 const transfer = @import("transfer.zig");
 const Options = @import("cli.zig").Options;
+pub var listening: std.atomic.Value(bool) = .init(false);
 const Worker = struct {
     c: net.Connection,
     allocator: std.mem.Allocator,
@@ -46,6 +47,7 @@ const Worker = struct {
             try w.file.writePositionalAll(io, bytes, w.offset);
             w.offset += bytes.len;
             try w.checkpoint();
+            @import("progress.zig").receiving.add(bytes.len);
         }
         try p.expect(w.c, .completion, &.{});
         try p.send(w.c, .completion, &.{});
@@ -116,6 +118,8 @@ fn session(io: std.Io, allocator: std.mem.Allocator, server: *std.Io.net.Server,
     var bytes: [303]u8 = undefined;
     try c.read(bytes[0..h.length]);
     const m = try p.Metadata.decode(bytes[0..h.length]);
+    const progress = &@import("progress.zig").receiving;
+    progress.begin(io, m.size);
     // Canonical persistent metadata excludes the resume request flag.
     bytes[47] = 0;
     @memset(bytes[40..44], 0); // Buffer size can change when resuming.
@@ -164,6 +168,7 @@ fn session(io: std.Io, allocator: std.mem.Allocator, server: *std.Io.net.Server,
     }
     var skipped: u64 = 0;
     for (workers) |w| skipped += w.offset - transfer.range(m.size, m.connections, w.index).start;
+    progress.resumeBytes(skipped);
     try p.send(c, .metadata, &.{});
     var group: std.Io.Group = .init;
     defer group.cancel(io);
@@ -183,11 +188,13 @@ fn session(io: std.Io, allocator: std.mem.Allocator, server: *std.Io.net.Server,
         if (batch.err) |err| return err;
     }
     try file.setLength(io, m.size);
+    progress.phase.store(.finalizing, .release);
     try file.sync(io);
     try state.sync(io);
     try std.Io.Dir.renamePreserve(dir, part_name, dir, m.name, io);
     dir.deleteFile(io, state_name) catch {};
     try p.send(c, .completion, &.{});
+    progress.finish(io);
     std.debug.print("Received: {s} ({d} bytes)\n", .{ m.name, m.size });
     @import("progress.zig").report(io, started, m.size - skipped, skipped, .{ .buffer_size = m.buffer_size, .connections = m.connections, .integrity = m.integrity, .command = .receive });
 }
@@ -197,12 +204,19 @@ pub fn run(io: std.Io, allocator: std.mem.Allocator, o: Options) !void {
     const address = try std.Io.net.IpAddress.parse(o.bind, o.port);
     var server = try address.listen(io, .{ .reuse_address = true });
     defer server.deinit(io);
+    listening.store(true, .release);
+    defer listening.store(false, .release);
+    var discovery: std.Io.Group = .init;
+    defer discovery.cancel(io);
+    try discovery.concurrent(io, @import("discovery.zig").announce, .{ io, o.bind, o.port });
     std.debug.print("Listening: {s}:{d}\n", .{ o.bind, o.port });
     while (true) {
         const stream = try server.accept(io);
         const c: net.Connection = .{ .stream = stream, .io = io };
         defer c.close();
+        @import("progress.zig").receiving.begin(io, 0);
         session(io, allocator, &server, dir, c) catch |err| {
+            @import("progress.zig").receiving.fail(io, err);
             p.fail(c, err);
             std.debug.print("receive: {s}\n", .{@errorName(err)});
             if (o.once) return err;

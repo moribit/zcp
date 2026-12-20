@@ -20,6 +20,7 @@ pub fn send(c: Connection, file: std.Io.File, r: Range, chunk_size: u32) !void {
             left -= n;
         }
         off += size;
+        @import("../progress.zig").sending.add(size);
     }
 }
 

@@ -13,8 +13,20 @@
 |`io/generic.zig`|serial/pipelined positional reads、bounded buffer pool|
 |`io/zero_copy.zig`|typed OS sendfile calls、partial progress/error handling|
 |`progress.zig`|転送量・時間・速度・payload RAM表示|
+|`gui.zig` / `gui.html`|loopback HTTP UI、ファイル/フォルダ一覧、送受信task管理|
+|`downloads.zig`|macOS/Linux/Windowsの初期ダウンロード先|
+|`discovery.zig`|UDP検出要求への応答、期限付きIPv4 LAN scan|
+|`ui_model.zig`|ブラウザー/ネイティブ共通の受信・送信task、保存先変更、非同期scan|
+|`native.zig` / `native/*.zig`|AppKit/Win32のネイティブコントロールとOS標準ダイアログ|
+|`desktop_main.zig` / `resources`|デスクトップ起動口、macOS app bundle、Windows manifest|
+|`scripts/package-release.sh`|6ターゲットのビルド、macOS universal化、8配布アーカイブとSHA256SUMS|
+|`.github/workflows/release-smoke.yml`|公開前の配布バイナリを各OS/CPU上で実行検証|
 |`scripts/benchmark*.py`|再現可能なlocalhost/remote/scp比較とCSV|
 |`tests/integration.py`|localhost fault/kill/data reconstruction tests|
+
+GUIは単一バイナリへHTML/CSS/JavaScriptを埋め込み、標準の`std.http.Server`で配信する。HTTPはloopbackへ固定し、Host検証とAPI専用header・POST時のOrigin検証を行う。外部asset、別のサーバープロセス、実行時パッケージは使わない。ファイル/フォルダの選択はZigのdirectory iteratorによる一覧で、ブラウザー側へのpayload uploadを行わない。受信taskと送信taskは既存の転送関数を呼び、送受信それぞれのatomicなbyte counterと状態をHTTP経由で取得する。速度の分母はZig側で保持する開始/終了時刻で、再開分は転送量から除外する。完了状態は最終ACK後に公開する。
+
+受信TCP listenの存続期間だけ同じ番号のUDP socketを持ち、version付きの固定検出要求に応答する。scanはIPv4 broadcastとloopbackへ要求し、1.2秒のdeadline内の応答元を重複排除して返す。転送プロトコルの変更やLAN全アドレスへのTCP接続試行は行わない。GUIとCLIのscanは同じ実装を使う。カスタム転送ポートはスキャン側にも明示する。
 
 std.process.Initの`io`をI/Oと同期処理に明示的に渡す。0.17の`std.Io.Group.concurrent`・`std.Io.Queue(usize)`を使う。concurrentを選ぶ理由は、producer/consumerのbounded queueに実際の同時進行が必要で、`async`には並行実行保証がないため。実行環境はstd.Io.Threaded。Threadedのconnect timeout optionは宣言されていますが実装はpanic/TODOであるため使用しない。独自event loopや古いstd.net/std.fs互換レイヤーは用いない。
 

@@ -2,4 +2,6 @@
 zig-out/
 .bench/
 __pycache__/
+.release-build/
+dist/
 .zcp-*

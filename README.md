@@ -1,6 +1,10 @@
 # zcp — Zig 0.17 LAN file transfer
 
-巨大ファイルを圧縮・暗号化せずにTCPで転送するCLIです。Zig **0.17.0**専用、外部パッケージなし。generic経路は`std.Io`、zero-copyは標準ライブラリのOS bindingsとシステムlibcを使います。
+<img src="resources/logo-128.png" width="80" height="80" alt="ZCPロゴ">
+
+[1.0のダウンロード](https://github.com/moribit/zcp/releases/tag/1.0)から、ビルド不要のデスクトップ版・CLI版を取得できます。macOSはIntel/Apple Silicon共通、Windows・Linuxはx86_64/ARM64別です。[配布物と起動方法](docs/DOWNLOADS.md)を参照してください。
+
+巨大ファイルを圧縮・暗号化せずにTCPで転送するCLI・ブラウザーGUI・デスクトップGUIです。Zig **0.17.x**専用、外部パッケージなし。実装はZigのみで、Python・Node.js・第三者のGUIフレームワークは不要です。デスクトップ版はOS付属のAppKit／Win32 APIを直接利用します。generic経路は`std.Io`、zero-copyは標準ライブラリのOS bindingsとシステムlibcを使います。
 
 ```sh
 zig build -Doptimize=ReleaseSafe
@@ -8,6 +12,56 @@ mkdir -p received
 ./zig-out/bin/zcp receive --port 9000 --output received
 ./zig-out/bin/zcp send 192.168.1.10:9000 ./video.mp4
 ```
+
+## デスクトップアプリ（macOS / Windows）
+
+```sh
+zig build -Doptimize=ReleaseSafe
+# macOS: Finderから zig-out/ZCP.app をダブルクリック
+open zig-out/ZCP.app
+# または、ポート・保存先を指定して起動
+./zig-out/bin/zcp-desktop --port 9100 --output /absolute/path/to/received
+# CLIからもネイティブ画面を起動可能
+./zig-out/bin/zcp desktop
+```
+
+Windowsでは`zig-out\bin\zcp-desktop.exe`をダブルクリックしてください。デスクトップ版はコンソールを表示しないWindows GUI executableとして生成されます。Windows 10以降を対象とします。クロスビルドは`zig build -Doptimize=ReleaseSafe -Dtarget=x86_64-windows-gnu --prefix zig-out/windows`で実行できます。
+
+macOSはAppKitのウインドウ・コントロール・`NSOpenPanel`、WindowsはWin32のウインドウ・コントロール・標準ファイル/フォルダ選択ダイアログを使用します。OS付属ライブラリ以外のGUIライブラリ、WebView、ブラウザー、ローカルHTTPサーバーは使用しません。ネイティブUIのビルドにもObjective-C/C++コードや第三者バインディングは不要です。
+
+起動時に各OSのDownloadsを選択し、受信待ちを開始します。画面から保存先・送信ファイル・LAN内の相手・並列接続数（1/2/4/8）を選択できます。送受信それぞれの進捗率・転送量・平均速度・経過時間・再開済みの量を表示します。LANスキャンはバックグラウンドで行い、10秒ごとに再実行します。送信時のintegrityと再開はONです。各GUI・CLI間で相互に転送できます。
+
+**ネイティブ画面を閉じると、そのプロセスの送受信を中断して終了します。** 中断時のpartialは残り、同じファイル・接続数で再開できます。macOSでは⌘Qでも終了できます。ブラウザー版の「画面を閉じても受信継続」とは動作が異なります。デスクトップ版とブラウザー版を同じ端末で同時に起動する場合は、片方に別の`--port`を指定してください。Linuxのネイティブ画面は未対応で、CLIとブラウザーGUIを利用できます。
+
+macOS arm64では標準ダイアログ・LAN検出・4接続での64 MiB転送と内容一致・通常終了を実行確認済みです。Windows x86_64はクロスビルドを確認済みで、Windows実機の画面操作は未検証です。配布用の署名・公証・インストーラーは含みません。
+
+## ブラウザーGUIとLANスキャン
+
+```sh
+./zig-out/bin/zcp gui
+# 表示される http://127.0.0.1:9030 をブラウザーで開く
+
+./zig-out/bin/zcp scan
+# カスタム転送ポートの相手を探す場合
+./zig-out/bin/zcp scan --port 9100
+./zig-out/bin/zcp gui --port 9100 --gui-port 9031
+# 起動時に保存先を指定する場合（絶対パス）
+./zig-out/bin/zcp gui --output /absolute/path/to/received
+```
+
+GUIを起動すると受信待ちも開始します。ダウンロード先の「選択…」でフォルダ一覧を開き、保存先を変更できます。送信ファイルも一覧から選択でき、パスの直接入力にも対応します。Windowsでは入力欄から別ドライブ（例：`D:\`）へ移動できます。選択UIはブラウザー内で提供し、ファイルをブラウザーへアップロードせず、Zigが直接読み書きします。保存先の変更は受信中にはできません。設定はそのプロセス内で有効です。
+
+保存先の初期値はmacOSの`$HOME/Downloads`、Linuxの`user-dirs.dirs`内の`XDG_DOWNLOAD_DIR`（未設定時は`$HOME/Downloads`）、Windowsのユーザー設定に登録されたDownloadsフォルダ（取得できない場合は`%USERPROFILE%\Downloads`）です。初期フォルダが存在しない場合は作成します。Linuxでは`XDG_CONFIG_HOME`と日本語などのフォルダ名にも対応します。
+
+GUIには送受信それぞれの進捗率、転送量、経過時間、平均MB/s、再開分を表示します。全チャンクの転送後も保存確定中と表示し、最終ACKまで待ってから完了にします。既存の並列range転送を共有し、GUIで1・2・4・8接続を選択できます。回線やディスクによって並列化で遅くなることもあるため、初期値は1接続です。GUIからの送信はintegrity ON・再開 ONです。再開時は前回と同じ接続数を指定してください。
+
+`receive`・`gui`・`desktop`は転送用TCPポートと同じ番号のUDPポートで検出要求に応答します。GUIは起動時・10秒ごと・再スキャン操作時に一覧を更新し、取得できる相手のホスト名・OS・アドレスを表示します。`scan`は約1.2秒間で検出した`IP:PORT`・ホスト名・OSをタブ区切りで標準出力に表示し、`scan --json`で機械可読のJSONを出力します。旧形式の応答はアドレスのみ表示します。同じ端末でもLANアドレスとループバックは別のアドレスとして表示されます。
+
+自動検出は**指定した転送ポートのIPv4ブロードキャスト到達範囲**です。相手も同じポートで起動し、ファイアウォールでそのTCP/UDPポートを許可してください。別サブネット・端末間通信を禁止したWi-Fi・IPv6のみの相手は自動検出できません。検出できない相手やIPv6アドレスは直接入力できます。検出未対応の旧バージョンは直接入力してください。ホスト名・OSは相手が応答した情報で、本人確認やOSの真正性を検証する機能ではありません。
+
+GUIのHTTPサーバーは`127.0.0.1`だけで待ち受け、外部サービス・CDNには接続しません。画面を閉じても転送・受信待ちは継続します。終了する場合はターミナルでCtrl+Cを押してください。
+
+## 転送設定
 
 指定の公開peerでの反復実測は、既定設定zcp **30.16 MB/s**、同じ比較のscp **17.76 MB/s**（中央値）。指定の25 MB/s基準に対して **1.21x**。LANの50/80/100 MB/s達成は未検証です。詳細とparallel timeoutは下記レポートに記録しています。
 
@@ -50,6 +104,7 @@ checkpointは**プロセス中断からの再開**向けです。停電・OS cra
 
 ```sh
 zig build test
+zig build test-network
 python3 tests/integration.py
 # 大容量・実際の途中再開時間も記録
 python3 tests/integration.py --large-mib 2048 --resume-report benchmarks/resume-test.json
@@ -57,7 +112,7 @@ python3 tests/integration.py --large-mib 2048 --resume-report benchmarks/resume-
 zig build -Doptimize=ReleaseSafe -Dtarget=x86_64-linux-musl --prefix zig-out/linux
 ```
 
-unit testsはwire encode/decode・filename・hash corruption・range partition・CLI bounds。localhost integration testsは小/大/空ファイル、日本語名、kill後のresume、破損チャンク、並列復元、pipeline、sendfile、既存ファイル保護、エラー・切断処理を検証します。正常転送はSHA-256で出力と入力を比較します。TCP listen可能な環境が必要です。
+unit testsはwire encode/decode・filename・hash corruption・range partition・CLI bounds・GUIのパス選択・進捗集計・OS別保存先の解析。localhost integration testsは小/大/空ファイル、日本語名、kill後のresume、破損チャンク、並列復元、pipeline、sendfile、既存ファイル保護、エラー・切断処理を検証します。正常転送はSHA-256で出力と入力を比較します。TCP listen可能な環境が必要です。既存の結合テスト・ベンチマーク用Pythonスクリプトは開発者向けで、ビルド・CLI・GUIの実行には不要です。
 
 ## ベンチマークとscp比較
 

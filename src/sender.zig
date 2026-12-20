@@ -38,6 +38,7 @@ const Worker = struct {
         const off = p.get(u64, response[0..8]);
         if (off < r.start or off > r.end or p.get(u64, response[8..16]) != r.end or (!w.o.resume_enabled and off != r.start)) return error.InvalidResumeOffset;
         w.skipped = off - r.start;
+        @import("progress.zig").sending.resumeBytes(w.skipped);
         const remaining: transfer.Range = .{ .start = off, .end = r.end };
         switch (w.o.io_backend) {
             .generic => try @import("io/generic.zig").send(c, w.allocator, w.file, remaining, w.o.buffer_size, w.o.buffers, w.o.integrity),
@@ -48,6 +49,13 @@ const Worker = struct {
     }
 };
 pub fn run(io: std.Io, allocator: std.mem.Allocator, o: Options) !void {
+    runInner(io, allocator, o) catch |err| {
+        @import("progress.zig").sending.fail(io, err);
+        return err;
+    };
+}
+fn runInner(io: std.Io, allocator: std.mem.Allocator, o: Options) !void {
+    const progress = &@import("progress.zig").sending;
     const file = try std.Io.Dir.cwd().openFile(io, o.path, .{});
     defer file.close(io);
     const stat = try file.stat(io);
@@ -56,6 +64,7 @@ pub fn run(io: std.Io, allocator: std.mem.Allocator, o: Options) !void {
     const name = std.fs.path.basename(o.path);
     if (!p.validName(name)) return error.InvalidFilename;
     const start: std.Io.Timestamp = .now(io, .awake);
+    progress.begin(io, stat.size);
     const c = try net.connect(io, o.endpoint);
     defer c.close();
     var hello: [34]u8 = @splat(0);
@@ -82,6 +91,8 @@ pub fn run(io: std.Io, allocator: std.mem.Allocator, o: Options) !void {
     const after = try file.stat(io);
     if (after.size != stat.size or after.mtime.nanoseconds != stat.mtime.nanoseconds or after.ctime.nanoseconds != stat.ctime.nanoseconds) return error.SourceChanged;
     try p.send(c, .completion, &.{});
+    progress.phase.store(.finalizing, .release);
     try p.expect(c, .completion, &.{});
+    progress.finish(io);
     @import("progress.zig").report(io, start, stat.size - skipped, skipped, o);
 }
