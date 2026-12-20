@@ -118,6 +118,10 @@ pub const Model = struct {
         defer m.peer_mutex.unlock(m.io);
         return m.peers;
     }
+    pub fn receiveErrorText(m: *Model) []const u8 {
+        const code = m.receive_error_code.load(.acquire);
+        return if (code == 0) "" else errorText(@as(anyerror, @errorFromInt(code)));
+    }
 };
 
 pub fn progressText(buffer: []u8, state: *progress.State, io: std.Io) ![]const u8 {
@@ -147,6 +151,7 @@ pub fn errorText(err: anyerror) []const u8 {
         error.SenderBusy => "送信が完了するまでお待ちください。",
         error.InvalidAddress, error.InvalidPort => "転送先を IP:PORT の形式で入力してください。",
         error.MissingFile => "送信するファイルを選択してください。",
+        error.AddressInUse => "受信ポートは他のZCPなどで使用中です。他の受信処理を終了してください。",
         else => @errorName(err),
     };
 }

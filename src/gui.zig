@@ -8,7 +8,7 @@ const App = @import("ui_model.zig").Model;
 
 pub fn run(init: std.process.Init, options: Options) !void {
     const address = try std.Io.net.IpAddress.parse("127.0.0.1", options.gui_port);
-    var server = try address.listen(init.io, .{ .reuse_address = true });
+    var server = try address.listen(init.io, .{ .reuse_address = @import("builtin").os.tag != .windows });
     defer server.deinit(init.io);
     var app = try App.init(init, options);
     defer app.deinit();
@@ -93,7 +93,7 @@ fn parameter(a: std.mem.Allocator, target: []const u8, key: []const u8) ![]const
 fn route(app: *App, a: std.mem.Allocator, method: std.http.Method, target: []const u8) ![]const u8 {
     const path = target[0 .. std.mem.indexOfScalar(u8, target, '?') orelse target.len];
     if (method == .GET and std.mem.eql(u8, path, "/api/status")) {
-        return json(a, .{ .output = app.output, .send = progress.sending.snapshot(app.io), .receive = progress.receiving.snapshot(app.io), .sending = app.busy.load(.acquire), .listening = Receiver.listening.load(.acquire), .receive_error = app.receive_error.load(.acquire) });
+        return json(a, .{ .output = app.output, .send = progress.sending.snapshot(app.io), .receive = progress.receiving.snapshot(app.io), .sending = app.busy.load(.acquire), .listening = Receiver.listening.load(.acquire), .receive_error = app.receive_error.load(.acquire), .receive_error_message = app.receiveErrorText() });
     }
     if (method == .GET and std.mem.eql(u8, path, "/api/peers")) {
         var peers = try discovery.scan(app.io, app.options.port);

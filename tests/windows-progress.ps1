@@ -6,9 +6,10 @@ using System;
 using System.Text;
 using System.Runtime.InteropServices;
 public static class ProgressProbe {
-    [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string cls, string title);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string cls, IntPtr title);
     [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr window, uint message, UIntPtr wp, IntPtr lp);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr window, StringBuilder text, int capacity);
+    [DllImport("user32.dll", EntryPoint="SendMessageW", CharSet=CharSet.Unicode)] public static extern IntPtr GetControlText(IntPtr window, uint message, UIntPtr capacity, StringBuilder text);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
@@ -36,10 +37,10 @@ function Status-Text {
     $result = @()
     $child = [IntPtr]::Zero
     while ($true) {
-        $child = [ProgressProbe]::FindWindowExW($script:window,$child,'Static',$null)
+        $child = [ProgressProbe]::FindWindowExW($script:window,$child,'Static',[IntPtr]::Zero)
         if ($child -eq [IntPtr]::Zero) { break }
         $text = [System.Text.StringBuilder]::new(2048)
-        [void][ProgressProbe]::GetWindowTextW($child,$text,$text.Capacity)
+        [void][ProgressProbe]::GetControlText($child,0x0d,[UIntPtr]::new([uint64]$text.Capacity),$text)
         $result += $text.ToString()
     }
     return ($result -join ' | ')
@@ -153,8 +154,8 @@ try {
     Start-Sleep -Seconds 2
     $app.Refresh(); $script:window = $app.MainWindowHandle
     if ($app.HasExited -or $script:window -eq [IntPtr]::Zero) { throw 'Desktop window missing' }
-    $sendBar = [ProgressProbe]::FindWindowExW($script:window,[IntPtr]::Zero,'msctls_progress32',$null)
-    $receiveBar = [ProgressProbe]::FindWindowExW($script:window,$sendBar,'msctls_progress32',$null)
+    $sendBar = [ProgressProbe]::FindWindowExW($script:window,[IntPtr]::Zero,'msctls_progress32',[IntPtr]::Zero)
+    $receiveBar = [ProgressProbe]::FindWindowExW($script:window,$sendBar,'msctls_progress32',[IntPtr]::Zero)
     if ($receiveBar -eq [IntPtr]::Zero) { throw 'Receive progress control missing' }
     Transfer 1 $receiveBar
     Transfer 4 $receiveBar
@@ -178,6 +179,18 @@ try {
         if (-not $second.HasExited) { Stop-Process -Id $second.Id -Force }
     }
     if (-not $app.CloseMainWindow() -or -not $app.WaitForExit(10000) -or $app.ExitCode -ne 0) { throw 'Desktop did not exit cleanly' }
+    # Disabling port sharing must not prevent restarting after completed sends.
+    $restartOutput = Join-Path $root 'restart'
+    New-Item -ItemType Directory -Path $restartOutput -Force | Out-Null
+    $app = Start-Process $Desktop -ArgumentList ('--port {0} --bind 127.0.0.1 --output "{1}"' -f $port,$restartOutput) -PassThru
+    if (-not $app.WaitForInputIdle(10000)) { throw 'Restarted UI did not start' }
+    Start-Sleep -Seconds 2
+    $app.Refresh(); $script:window = $app.MainWindowHandle
+    $text = Status-Text
+    Write-Output "Restarted receiver state: $text"
+    Capture 'restart'
+    if ($text -notmatch '受信待ち' -or $text -match '受信を開始できません') { throw 'Receiver port could not be reused after shutdown' }
+    if (-not $app.CloseMainWindow() -or -not $app.WaitForExit(10000) -or $app.ExitCode -ne 0) { throw 'Restarted UI did not exit cleanly' }
 } finally {
     if (-not $app.HasExited) { Capture 'failure'; Stop-Process -Id $app.Id -Force }
 }

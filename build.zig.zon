@@ -1,6 +1,6 @@
 .{
     .name = .zcp,
-    .version = "1.0.0",
+    .version = "1.0.1",
     .fingerprint = 0xb8f27dccc502e7f7, // Changing this has security and trust implications.
     .minimum_zig_version = "0.17.0",
     .dependencies = .{},

@@ -2,7 +2,7 @@
 
 <img src="resources/logo-128.png" width="80" height="80" alt="ZCPロゴ">
 
-[1.0のダウンロード](https://github.com/moribit/zcp/releases/tag/1.0)から、ビルド不要のデスクトップ版・CLI版を取得できます。macOSはIntel/Apple Silicon共通、Windows・Linuxはx86_64/ARM64別です。[配布物と起動方法](docs/DOWNLOADS.md)を参照してください。
+[最新版のダウンロード](https://github.com/moribit/zcp/releases/latest)から、ビルド不要のデスクトップ版・CLI版を取得できます。macOSはIntel/Apple Silicon共通、Windows・Linuxはx86_64/ARM64別です。[配布物と起動方法](docs/DOWNLOADS.md)を参照してください。
 
 巨大ファイルを圧縮・暗号化せずにTCPで転送するCLI・ブラウザーGUI・デスクトップGUIです。Zig **0.17.x**専用、外部パッケージなし。実装はZigのみで、Python・Node.js・第三者のGUIフレームワークは不要です。デスクトップ版はOS付属のAppKit／Win32 APIを直接利用します。generic経路は`std.Io`、zero-copyは標準ライブラリのOS bindingsとシステムlibcを使います。
 
@@ -14,6 +14,8 @@ mkdir -p received
 ```
 
 ## デスクトップアプリ（macOS / Windows）
+
+1.0.1ではWindowsで同じ受信ポートを複数のプロセスが共有する設定を無効にしました。二重起動時には受信を開始せず、ポート使用中と表示します。1.0から更新する際は、Windows側のZCP（CLI受信やバックグラウンドの旧版を含む）をいったんすべて終了してから起動してください。転送できているのに表示が待機中の場合は、別のZCPが受信していないかも確認してください。
 
 ```sh
 zig build -Doptimize=ReleaseSafe

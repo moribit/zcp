@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-release_tag=${1:-1.0}
+release_tag=${1:-1.0.1}
 case "$release_tag" in *[!0-9.]*|'') echo "Use a numeric release tag" >&2; exit 1;; esac
 release_root=$(pwd)
 build_root="$release_root/.release-build/$release_tag"

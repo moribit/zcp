@@ -202,7 +202,9 @@ pub fn run(io: std.Io, allocator: std.mem.Allocator, o: Options) !void {
     var dir = try std.Io.Dir.cwd().openDir(io, o.output, .{});
     defer dir.close(io);
     const address = try std.Io.net.IpAddress.parse(o.bind, o.port);
-    var server = try address.listen(io, .{ .reuse_address = true });
+    // Windows SO_REUSEADDR permits simultaneous listeners, so incoming files
+    // can go to a different process from the UI the user is watching.
+    var server = try address.listen(io, .{ .reuse_address = @import("builtin").os.tag != .windows });
     defer server.deinit(io);
     listening.store(true, .release);
     defer listening.store(false, .release);

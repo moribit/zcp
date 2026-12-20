@@ -1,9 +1,9 @@
-param([Parameter(Mandatory=$true)][string]$BinaryDirectory)
+param([Parameter(Mandatory=$true)][string]$BinaryDirectory,[string]$ExpectedVersion='1.0.1')
 $ErrorActionPreference = 'Stop'
 $cli = (Resolve-Path (Join-Path $BinaryDirectory 'cli/zcp.exe')).Path
 $desktop = (Resolve-Path (Join-Path $BinaryDirectory 'desktop/zcp-desktop.exe')).Path
 $version = & $cli --version
-if ($LASTEXITCODE -ne 0 -or $version -ne 'zcp 1.0.0') { throw "Unexpected CLI version: $version" }
+if ($LASTEXITCODE -ne 0 -or $version -ne "zcp $ExpectedVersion") { throw "Unexpected CLI version: $version" }
 $root = Join-Path $env:RUNNER_TEMP ('zcp-smoke-' + [guid]::NewGuid())
 $output = Join-Path $root '受信 folder'
 $nativeOutput = Join-Path $root 'native-output'

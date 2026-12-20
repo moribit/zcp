@@ -5,7 +5,7 @@ on:
       tag:
         description: Release or draft containing the desktop app to test
         required: true
-        default: '1.0'
+        default: '1.0.1'
 permissions:
   contents: write
 jobs:

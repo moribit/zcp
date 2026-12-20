@@ -260,8 +260,7 @@ const Window = struct {
         _ = EnableWindow(w.output_button, @intFromBool(phase != .transferring and phase != .finalizing));
         _ = EnableWindow(w.scan_button, @intFromBool(!w.model.scanning.load(.acquire)));
         if (w.model.receive_error.load(.acquire)) {
-            const code = w.model.receive_error_code.load(.monotonic);
-            w.setText(w.listener, std.fmt.bufPrint(&buffer, "受信を開始できません: {s}（ポート・保存先を確認してください）", .{@errorName(@as(anyerror, @errorFromInt(code)))}) catch "受信エラー");
+            w.setText(w.listener, std.fmt.bufPrint(&buffer, "受信を開始できません: {s}", .{w.model.receiveErrorText()}) catch "受信エラー");
         } else w.setText(w.listener, if (@import("../receiver.zig").listening.load(.acquire)) "受信待ち · LAN内から検出できます" else "受信を開始しています…");
         const revision = w.model.revision.load(.acquire);
         if (revision != w.revision and !w.model.scanning.load(.acquire)) {

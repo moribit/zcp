@@ -1,1 +1,1 @@
-pub const value = "1.0.0";
+pub const value = "1.0.1";

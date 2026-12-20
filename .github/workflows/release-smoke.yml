@@ -5,12 +5,14 @@ on:
       tag:
         description: Draft release tag containing the archives to test
         required: true
-        default: '1.0'
+        default: '1.0.1'
 # Draft releases are visible only to repository writers. No job changes a release.
 permissions:
   contents: write
 jobs:
   smoke:
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
     strategy:
       fail-fast: false
       matrix:
@@ -68,7 +70,10 @@ jobs:
       - name: Windows transfer and desktop smoke test
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./tests/windows-smoke.ps1 -BinaryDirectory unpacked
+        run: |
+          $version = $env:RELEASE_TAG
+          if ($version.Split('.').Count -eq 2) { $version += '.0' }
+          ./tests/windows-smoke.ps1 -BinaryDirectory unpacked -ExpectedVersion $version
       - name: Verify and extract Unix packages
         if: runner.os != 'Windows'
         shell: bash
@@ -83,7 +88,9 @@ jobs:
           mkdir -p unpacked/cli unpacked/desktop
           tar -xzf downloaded/zcp-cli-*.tar.gz -C unpacked/cli
           if [ "$RUNNER_OS" = macOS ]; then unzip -q downloaded/zcp-desktop-*.zip -d unpacked/desktop; fi
-          test "$(unpacked/cli/zcp --version)" = 'zcp 1.0.0'
+          version="$RELEASE_TAG"
+          case "$version" in *.*.*) ;; *) version="$version.0";; esac
+          test "$(unpacked/cli/zcp --version)" = "zcp $version"
       - name: Unix CLI integration tests
         if: runner.os != 'Windows'
         run: python3 tests/integration.py --binary unpacked/cli/zcp
