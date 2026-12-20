@@ -1,0 +1,44 @@
+name: Windows native receive progress
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release or draft containing the desktop app to test
+        required: true
+        default: '1.0'
+permissions:
+  contents: write
+jobs:
+  receive-progress:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            arch: x86_64
+          - os: windows-11-arm
+            arch: arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Download desktop app
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          ARCH: ${{ matrix.arch }}
+        run: gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "zcp-desktop-$RELEASE_TAG-windows-$ARCH.zip" --dir downloaded
+      - name: Extract desktop app
+        shell: pwsh
+        run: Expand-Archive downloaded/*.zip -DestinationPath unpacked
+      - name: Check live receive progress with one and four connections
+        shell: pwsh
+        run: ./tests/windows-progress.ps1 -Desktop unpacked/zcp-desktop.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-progress-${{ matrix.arch }}
+          path: artifacts/*.png
