@@ -91,5 +91,5 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           codesign --verify --deep --strict unpacked/desktop/ZCP.app
-          lipo -verify_arch arm64 x86_64 unpacked/desktop/ZCP.app/Contents/MacOS/zcp-desktop
-          lipo -verify_arch arm64 x86_64 unpacked/cli/zcp
+          lipo unpacked/desktop/ZCP.app/Contents/MacOS/zcp-desktop -verify_arch arm64 x86_64
+          lipo unpacked/cli/zcp -verify_arch arm64 x86_64

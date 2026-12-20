@@ -132,24 +132,39 @@ pub fn scan(io: std.Io, port: u16) !Peers {
     const address: net.IpAddress = .{ .ip4 = .unspecified(0) };
     const socket = try address.bind(io, .{ .mode = .dgram, .protocol = .udp, .allow_broadcast = true });
     defer socket.close(io);
-    var peers: Peers = .{};
-    const deadline: std.Io.Timeout = .{ .deadline = .fromNow(io, .{ .raw = .fromMilliseconds(1200), .clock = .awake }) };
+    // Threaded's Batch/operateTimeout does not support Windows datagram I/O.
+    // A cancellable receive task and Io.sleep provide the same bounded scan
+    // using the portable concurrent API, without OS-specific socket bindings.
+    const Collector = struct {
+        socket: net.Socket,
+        peers: Peers = .{},
+        port: u16,
+        err: ?anyerror = null,
+        fn run(c: *@This(), task_io: std.Io) void {
+            var buffer: [512]u8 = undefined;
+            while (true) {
+                const message = c.socket.receive(task_io, &buffer) catch |err| {
+                    if (err != error.Canceled) c.err = err;
+                    return;
+                };
+                if (message.from.getPort() != c.port or message.flags.trunc) continue;
+                c.peers.add(message.from, message.data) catch continue;
+            }
+        }
+    };
+    var collector: Collector = .{ .socket = socket, .port = port };
+    var task = try std.Io.concurrent(io, Collector.run, .{ &collector, io });
+    defer task.cancel(io);
     for ([_][]const u8{ "255.255.255.255", "127.0.0.1" }) |target| {
         const dest = try net.IpAddress.parse(target, port);
-        for ([_][]const u8{ query_v2, query }) |request| socket.sendTimeout(io, &dest, request, deadline) catch |err| {
+        for ([_][]const u8{ query_v2, query }) |request| socket.send(io, &dest, request) catch |err| {
             if (err == error.Canceled) return err;
         };
     }
-    var buffer: [512]u8 = undefined;
-    while (true) {
-        const message = socket.receiveTimeout(io, &buffer, deadline) catch |err| switch (err) {
-            error.Timeout => break,
-            else => return err,
-        };
-        if (message.from.getPort() != port or message.flags.trunc) continue;
-        peers.add(message.from, message.data) catch continue;
-    }
-    return peers;
+    try std.Io.sleep(io, .fromMilliseconds(1200), .awake);
+    task.cancel(io);
+    if (collector.err) |err| return err;
+    return collector.peers;
 }
 test "discovery metadata is bounded, unicode-safe and backwards compatible" {
     const address: net.IpAddress = .{ .ip4 = .loopback(9000) };
