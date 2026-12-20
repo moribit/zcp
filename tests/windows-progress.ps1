@@ -158,6 +158,25 @@ try {
     if ($receiveBar -eq [IntPtr]::Zero) { throw 'Receive progress control missing' }
     Transfer 1 $receiveBar
     Transfer 4 $receiveBar
+    # A second UI must not silently share a receiver port and leave the visible
+    # window at zero while another process accepts the incoming transfer.
+    $secondOutput = Join-Path $root 'second-instance'
+    New-Item -ItemType Directory -Path $secondOutput -Force | Out-Null
+    $second = Start-Process $Desktop -ArgumentList ('--port {0} --bind 127.0.0.1 --output "{1}"' -f $port,$secondOutput) -PassThru
+    $firstWindow = $script:window
+    try {
+        if (-not $second.WaitForInputIdle(10000)) { throw 'Second UI did not start' }
+        Start-Sleep -Seconds 2
+        $second.Refresh(); $script:window = $second.MainWindowHandle
+        $text = Status-Text
+        Write-Output "Second instance receiver state: $text"
+        Capture 'second-instance'
+        if ($text -notmatch '受信を開始できません|受信ポート.*使用') { throw 'Second GUI silently accepted the same receive port' }
+        if (-not $second.CloseMainWindow() -or -not $second.WaitForExit(10000)) { throw 'Second UI did not stop' }
+    } finally {
+        $script:window = $firstWindow
+        if (-not $second.HasExited) { Stop-Process -Id $second.Id -Force }
+    }
     if (-not $app.CloseMainWindow() -or -not $app.WaitForExit(10000) -or $app.ExitCode -ne 0) { throw 'Desktop did not exit cleanly' }
 } finally {
     if (-not $app.HasExited) { Capture 'failure'; Stop-Process -Id $app.Id -Force }
